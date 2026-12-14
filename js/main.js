@@ -15,6 +15,7 @@ import { openTutorial } from './tutorial.js';
 import { ZoomManager } from './zoomManager.js';
 import { ImageProcessor } from './imageProcessor.js';
 import { InspectorManager } from './inspectorManager.js';
+import { FrameInterpolator } from './frameInterpolator.js';
 
 const LOCK_SVG_UNLOCKED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor" fill-opacity="0.12"/><path d="M8 11V7a4 4 0 0 1 7.75-1.5"/><circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none"/></svg>`;
 const LOCK_SVG_LOCKED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor" fill-opacity="0.2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none"/></svg>`;
@@ -43,6 +44,7 @@ export const App = {
         UIManager.setControlsEnabled(false);
         InteractionController.init(this);
         InspectorManager.init(this);
+        FrameInterpolator.init(this);
         AnimationManager.init();
         ExportManager.init();
         SessionManager.init();
@@ -130,6 +132,9 @@ export const App = {
 
                 this.updateAll(true);
                 SessionManager.addToHistory();
+                if (!DOM.frameInspectorPanel.classList.contains('hidden')) {
+                    InspectorManager.openFrameInspector();
+                }
                 const message = this.modificationMessage || 'Imagen modificada con éxito.';
                 if (this.modificationMessage && this.modificationMessage.includes('recortada')) {
                     if (confirm('Hoja de sprites optimizada. ¿Deseas descargar todos los formatos de exportación ahora (ZIP, GIF, Código, JSON)?')) {
@@ -544,6 +549,7 @@ export const App = {
     inspectorRemoveAllFromClip() { return InspectorManager.inspectorRemoveAllFromClip(); },
     unifyFrameSizes() { return InspectorManager.unifyFrameSizes(); },
     alignFramesByOffset(alignMode = 'center') { return InspectorManager.alignFramesByOffset(alignMode); },
+    openFrameInterpolator() { return FrameInterpolator.openModal(); },
 
     toggleFullscreen() {
         if (!document.fullscreenElement) {

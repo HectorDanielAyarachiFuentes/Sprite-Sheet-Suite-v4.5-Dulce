@@ -417,8 +417,12 @@ const InteractionController = (() => {
     const handleKeyDown = (e) => {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
 
-        // Evitar atajos del editor cuando la pantalla de bienvenida está visible
+        // Evitar atajos del editor cuando la pantalla de bienvenida o modales están abiertos
         if (DOM.welcomeScreen && DOM.welcomeScreen.style.display !== 'none') return;
+        if (DOM.interpolatorModal && !DOM.interpolatorModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') DOM.closeInterpolatorModalBtn?.click();
+            return;
+        }
 
         // --- LÓGICA DE BORRADO MEJORADA ---
         if ((e.key === 'Delete' || e.key === 'Backspace') && !AppState.isLocked) {
@@ -460,6 +464,7 @@ const InteractionController = (() => {
             else { getApp()?.setActiveTool('pixelEraser'); getApp()?.togglePixelEraserPopup(); }
         }
         if (key === 'l') { e.preventDefault(); getApp()?.toggleLock(); }
+        if (key === 'i') { e.preventDefault(); getApp()?.openFrameInterpolator(); }
         if (key === 'g') { 
             e.preventDefault(); 
             DOM.snapToGridCheckbox.checked = !DOM.snapToGridCheckbox.checked;

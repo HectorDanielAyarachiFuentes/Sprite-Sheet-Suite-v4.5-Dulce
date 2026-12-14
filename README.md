@@ -376,6 +376,7 @@ Sprite-Sheet-Suite-v4.5-Dulce/
 │   ├── 9_sessionManager.js         # Persistencia en localStorage
 │   ├── imageProcessor.js           # Eliminar fondo + re-empaquetado de parrilla
 │   ├── inspectorManager.js         # Inspector de frames, timeline y offsets
+│   ├── frameInterpolator.js        # Interpolador de frames en Web Worker (sin backend)
 │   ├── interactionState.js         # Estado de interacción y handles
 │   ├── spriteDetection.js          # Auto-detección por color (Web Worker)
 │   ├── tutorial.js                 # Modal de tutorial interactivo

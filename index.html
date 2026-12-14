@@ -604,6 +604,18 @@
                     </svg>
                 </button>
 
+                <!-- Interpolador de Frames (Sin Backend) -->
+                <button id="interpolator-tool-button" class="tool-btn" aria-label="Generar Frame Intermedio (I)"
+                    title="Generar Frame Intermedio (I) — Interpolación 100% en navegador">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2.5" y="6" width="5" height="12" rx="1.2" opacity="0.65"/>
+                        <rect x="16.5" y="6" width="5" height="12" rx="1.2" opacity="0.65"/>
+                        <rect x="9.5" y="4.5" width="5" height="15" rx="1.4" stroke-dasharray="2.5 2" fill="currentColor" fill-opacity="0.18"/>
+                        <path d="M12 2.2l.45 1.35 1.35.45-1.35.45L12 5.8l-.45-1.35-1.35-.45 1.35-.45z" fill="currentColor" stroke="none"/>
+                    </svg>
+                </button>
+
                 <div class="separator" role="separator"></div>
 
                 <!-- Bloquear / Desbloquear -->
@@ -792,6 +804,9 @@
                             </div>
                             <ul id="frames-list" class="styled-list" role="list" aria-label="Lista de frames del clip">
                             </ul>
+                            <button id="open-interpolator-btn" type="button" class="dulce-action-btn" style="margin-top: 8px; width: 100%;">
+                                ✦ Generar Frame Intermedio
+                            </button>
                         </div>
                     </details>
 
@@ -1027,13 +1042,14 @@
             <button id="close-inspector-button" class="close-btn">&times;</button>
         </div>
         <div class="inspector-toolbar">
-            <details class="inspector-section" open>
+            <details class="inspector-section">
                 <summary>Selección de Clip</summary>
                 <div>
                     <p class="help-text">Haz clic en las casillas para añadir/quitar frames del clip activo.</p>
                     <div class="input-group">
                         <button id="inspector-add-all-button">Añadir Todos al Clip</button>
                         <button id="inspector-remove-all-button">Quitar Todos del Clip</button>
+                        <button id="inspector-interpolator-btn" class="dulce-action-btn">✦ Generar Frame Intermedio</button>
                     </div>
                 </div>
             </details>
@@ -1144,6 +1160,125 @@
                     <button id="cancel-offset-editor-btn" class="secondary-btn">Cancelar</button>
                     <button id="save-offset-editor-btn">Guardar Cambios</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== NUEVO: MODAL INTERPOLADOR DE FRAMES (100% NAVEGADOR) ===== -->
+    <div id="frame-interpolator-modal" class="modal hidden" role="dialog" aria-labelledby="interpolator-modal-title">
+        <div class="modal-content interpolator-modal-content">
+            <div class="modal-header">
+                <h2 id="interpolator-modal-title">✦ Generador de Frames Intermedios (Sin Backend)</h2>
+                <button id="close-interpolator-modal" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body interpolator-body">
+                <!-- Selector de Alcance: Toda la Secuencia vs Un Hueco -->
+                <div class="interp-scope-tabs" role="tablist" aria-label="Modo de interpolación">
+                    <button type="button" role="tab" class="interp-scope-tab active" data-interp-scope="batch" aria-selected="true">
+                        ⚡ Completar Toda la Secuencia
+                    </button>
+                    <button type="button" role="tab" class="interp-scope-tab" data-interp-scope="single" aria-selected="false">
+                        ✦ Un Solo Hueco (A → B)
+                    </button>
+                </div>
+
+                <!-- Controles superiores -->
+                <div class="interp-controls-bar">
+                    <div id="interp-single-fields" class="interp-single-fields hidden">
+                        <div class="interp-field">
+                            <label for="interp-frame-a">Frame A</label>
+                            <select id="interp-frame-a"></select>
+                        </div>
+                        <button id="interp-swap-btn" type="button" class="icon-btn interp-swap-btn" title="Intercambiar A y B">⇄</button>
+                        <div class="interp-field">
+                            <label for="interp-frame-b">Frame B</label>
+                            <select id="interp-frame-b"></select>
+                        </div>
+                    </div>
+
+                    <div id="interp-batch-bar" class="interp-batch-bar">
+                        <div class="interp-field">
+                            <label for="interp-batch-density">Fluidez de Secuencia</label>
+                            <select id="interp-batch-density">
+                                <option value="1" selected>×2 Fluidez (1 intermedio por hueco)</option>
+                                <option value="2">×3 Ultra Fluidez (2 intermedios por hueco)</option>
+                            </select>
+                        </div>
+                        <label class="interp-check"><input type="checkbox" id="interp-batch-loop" checked> Cerrar ciclo (último → primero)</label>
+                        <label class="interp-check"><input type="checkbox" id="interp-batch-auto-fps" checked> Ajustar FPS para mantener velocidad</label>
+                    </div>
+
+                    <div class="interp-field">
+                        <label for="interp-algorithm">Algoritmo</label>
+                        <select id="interp-algorithm">
+                            <option value="pixelMotion" selected>Pixel Motion (Nítido + Paleta)</option>
+                            <option value="smear">Smear / Estela (Acción)</option>
+                            <option value="smoothFlow">Smooth Flow (Suave / HD)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="interp-options-row">
+                    <label id="interp-t-range-wrap" class="interp-range-label hidden">
+                        <span>Posición (t): <strong id="interp-t-value">50%</strong></span>
+                        <input type="range" id="interp-t-range" min="0.2" max="0.8" step="0.05" value="0.5">
+                    </label>
+                    <label class="interp-check"><input type="checkbox" id="interp-palette-snap" checked> Ajustar a Paleta</label>
+                    <label class="interp-check"><input type="checkbox" id="interp-hard-alpha" checked> Bordes Pixel-Perfect</label>
+                    <label class="interp-check"><input type="checkbox" id="interp-onion-skin" checked> Onion Skinning (A/B)</label>
+                    <button id="interp-generate-btn" type="button" class="small-action">↻ Regenerar</button>
+                </div>
+
+                <!-- Área principal: Editor pixel-perfect + Comparativa animada -->
+                <div class="interp-workspace">
+                    <div class="interp-panel-box">
+                        <div class="interp-box-header">
+                            <span id="interp-editor-title">Frame Intermedio (Retoque opcional)</span>
+                            <div class="interp-mini-tools">
+                                <button type="button" class="interp-tool-btn active" data-interp-tool="view" title="Solo vista">👁</button>
+                                <button type="button" class="interp-tool-btn" data-interp-tool="pencil" title="Pincel 1px (Alt+Clic cuentagotas)">✏️</button>
+                                <button type="button" class="interp-tool-btn" data-interp-tool="eyedropper" title="Cuentagotas">💧</button>
+                                <button type="button" class="interp-tool-btn" data-interp-tool="eraser" title="Borrador 1px">🧹</button>
+                                <input type="color" id="interp-color-input" value="#7aa2f7" title="Color activo">
+                                <button type="button" id="interp-undo-stroke" class="small-action" disabled title="Deshacer trazo">↩</button>
+                            </div>
+                        </div>
+                        <div class="interp-canvas-stage">
+                            <canvas id="interp-editor-canvas" width="240" height="240"></canvas>
+                        </div>
+                        <div id="interp-swatches" class="interp-swatches" aria-label="Paleta del sprite"></div>
+                        <div id="interp-batch-strip" class="interp-batch-strip" aria-label="Transiciones generadas"></div>
+                    </div>
+
+                    <div class="interp-panel-box">
+                        <div class="interp-box-header">
+                            <span>Comparativa en Vivo</span>
+                            <span id="interp-compare-phase" class="interp-phase-pill">★ Intermedio</span>
+                        </div>
+                        <div class="interp-compare-grid">
+                            <div class="interp-compare-card">
+                                <span id="interp-compare-orig-tag" class="interp-compare-tag">Original</span>
+                                <div class="interp-compare-stage">
+                                    <canvas id="interp-compare-orig" width="136" height="136"></canvas>
+                                </div>
+                            </div>
+                            <div class="interp-compare-card interp-compare-card--new">
+                                <span id="interp-compare-new-tag" class="interp-compare-tag">Suavizado</span>
+                                <div class="interp-compare-stage">
+                                    <canvas id="interp-compare-new" width="136" height="136"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="interp-progress-wrap" class="interp-progress-wrap hidden">
+                            <div id="interp-progress-fill" class="interp-progress-fill"></div>
+                        </div>
+                        <p id="interp-status-text" class="help-text" style="margin-top: 8px; text-align: center;">Listo para generar.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer interp-footer">
+                <button id="cancel-interpolator-btn" type="button" class="secondary-btn">Cancelar</button>
+                <button id="interp-apply-btn" type="button" class="dulce-action-btn">⚡ Completar e Insertar en Orden</button>
             </div>
         </div>
     </div>

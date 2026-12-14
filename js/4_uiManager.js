@@ -67,7 +67,7 @@ const UIManager = (() => {
         },
         setControlsEnabled(enabled) {
             DOM.allControls.forEach(el => {
-                if (el.closest?.('#welcome-screen, #tutorial-modal')) return;
+                if (el.closest?.('#welcome-screen, #tutorial-modal, #frame-interpolator-modal')) return;
                 el.disabled = !enabled;
             });
             HistoryManager.updateButtons();

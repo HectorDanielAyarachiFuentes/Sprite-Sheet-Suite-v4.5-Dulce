@@ -6,14 +6,51 @@ import { AppState } from './2_appState.js';
 import { HistoryManager } from './3_historyManager.js';
 
 const UIManager = (() => {
+    const escHtml = (t) => String(t)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     return {
         highlightSyntax(str, lang) {
-            const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            str = esc(str);
-            if (lang === 'json') return str.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?)/g, (m) => /:$/.test(m) ? `<span class="token-key">${m.slice(0,-1)}</span>:` : `<span class="token-string">${m}</span>`).replace(/([{}[\](),:])/g, '<span class="token-punctuation">$&</span>');
-            if (lang === 'html') return str.replace(/(&lt;\/?)([^&gt;\s]+)/g, `$1<span class="token-tag">$2</span>`).replace(/([a-z-]+)=(&quot;.*?&quot;)/g, `<span class="token-attr-name">$1</span>=<span class="token-attr-value">$2</span>`);
-            if (lang === 'css') return str.replace(/\/\*[\s\S]*?\*\//g, '<span class="token-comment">$&</span>').replace(/([a-zA-Z-]+)(?=:)/g, '<span class="token-property">$&</span>').replace(/(body|h1|@keyframes|\.stage|\.sprite-container|\.ground)/g, '<span class="token-selector">$&</span>');
-            return str;
+            if (lang === 'json') {
+                return escHtml(str).replace(
+                    /(&quot;(?:\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\&])*?&quot;(\s*:)?)|([{}[\](),:])/g,
+                    (match, strToken, isKey, punct) => {
+                        if (strToken) {
+                            return isKey
+                                ? `<span class="token-key">${strToken.slice(0, -1)}</span>:`
+                                : `<span class="token-string">${strToken}</span>`;
+                        }
+                        if (punct) return `<span class="token-punctuation">${punct}</span>`;
+                        return match;
+                    }
+                );
+            }
+            if (lang === 'html') {
+                return escHtml(str).replace(
+                    /(&lt;\/?)([a-zA-Z0-9-]+)|([a-z-]+)=(&quot;.*?&quot;)/g,
+                    (match, lt, tag, attr, val) => {
+                        if (tag) return `${lt}<span class="token-tag">${tag}</span>`;
+                        if (attr) return `<span class="token-attr-name">${attr}</span>=<span class="token-attr-value">${val}</span>`;
+                        return match;
+                    }
+                );
+            }
+            if (lang === 'css') {
+                return escHtml(str).replace(
+                    /(\/\*[\s\S]*?\*\/)|(@[a-zA-Z-]+)|([a-zA-Z-]+)(?=\s*:)|(\.(?:stage|sprite)|body|h1)/g,
+                    (match, comment, atRule, prop, sel) => {
+                        if (comment) return `<span class="token-comment">${comment}</span>`;
+                        if (atRule || sel) return `<span class="token-selector">${match}</span>`;
+                        if (prop) return `<span class="token-property">${prop}</span>`;
+                        return match;
+                    }
+                );
+            }
+            return escHtml(str);
         },
         showToast(message, type = 'success') {
             DOM.toast.textContent = message;
@@ -29,7 +66,10 @@ const UIManager = (() => {
             DOM.loadingOverlay.classList.add('hidden');
         },
         setControlsEnabled(enabled) {
-            DOM.allControls.forEach(el => el.id !== 'image-loader' && el.parentElement.id !== 'drop-zone' && (el.disabled = !enabled));
+            DOM.allControls.forEach(el => {
+                if (el.closest?.('#welcome-screen, #tutorial-modal')) return;
+                el.disabled = !enabled;
+            });
             HistoryManager.updateButtons();
         },
         updateFramesList() {
@@ -43,7 +83,12 @@ const UIManager = (() => {
             allFrames.forEach(f => {
                 const li = document.createElement('li');
                 const isChecked = activeClip?.frameIds.includes(f.id);
-                li.innerHTML = `<input type="checkbox" ${isChecked ? 'checked' : ''} data-frame-id="${f.id}"> F${f.id}: ${f.name} (${f.rect.w}x${f.rect.h})`;
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = !!isChecked;
+                cb.dataset.frameId = f.id;
+                li.appendChild(cb);
+                li.appendChild(document.createTextNode(` F${f.id}: ${f.name} (${f.rect.w}x${f.rect.h})`));
                 DOM.framesList.appendChild(li);
             });
         },
@@ -145,6 +190,9 @@ const UIManager = (() => {
             this.updateJsonOutput();
             this.updateSubFramePanel();
             this.updateGifDimensions();
+            if (DOM.documentTitle) {
+                DOM.documentTitle.textContent = `${AppState.currentFileName} @ ${Math.round(AppState.zoomLevel * 100)}%`;
+            }
             HistoryManager.updateButtons();
     },
     updateSubFramePanel() {

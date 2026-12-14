@@ -62,8 +62,8 @@ const getSliceAtPos = (pos, frame) => {
         }
     }
 
-    // Buscar slices verticales
-    const yCoords = [0, ...frame.hSlices.sort((a, b) => a - b), frame.rect.h];
+    // Buscar slices verticales (sin mutar frame.hSlices)
+    const yCoords = [0, ...[...frame.hSlices].sort((a, b) => a - b), frame.rect.h];
     const rowIndex = yCoords.findIndex((y, i) => pos.y >= frame.rect.y + y && pos.y < frame.rect.y + yCoords[i + 1]);
     if (rowIndex === -1) return null;
     for (let i = 0; i < frame.vSlices.length; i++) {
@@ -80,46 +80,79 @@ const getSliceAtPos = (pos, frame) => {
 // --- Pixel Eraser: Borra píxeles directamente de la imagen ---
 let _pixelEraserCanvas = null;
 let _pixelEraserCtx = null;
-let _pixelEraserPending = false;
+let _pixelEraserLastPos = null;
+let _pixelEraserPreviewTimer = null;
 
-const erasePixelsAt = (posX, posY) => {
+const commitPixelEraserImage = (isFinal = false) => {
+    if (!_pixelEraserCanvas) return;
+    const app = getApp();
+    if (app) {
+        app.isModifyingImage = true;
+        app.isPixelEraserStroke = !isFinal;
+        app.isSilentImageCommit = isFinal;
+        app.modificationMessage = null;
+    }
+    DOM.imageDisplay.src = _pixelEraserCanvas.toDataURL('image/png');
+};
+
+const beginPixelErase = (posX, posY) => {
     const imageEl = DOM.imageDisplay;
     if (!imageEl || !imageEl.complete || imageEl.naturalWidth === 0) return;
 
-    // Inicializar el canvas temporal si es necesario o si la imagen cambió de tamaño
-    if (!_pixelEraserCanvas || _pixelEraserCanvas.width !== imageEl.naturalWidth || _pixelEraserCanvas.height !== imageEl.naturalHeight) {
+    if (!_pixelEraserCanvas) {
         _pixelEraserCanvas = document.createElement('canvas');
-        _pixelEraserCanvas.width = imageEl.naturalWidth;
-        _pixelEraserCanvas.height = imageEl.naturalHeight;
         _pixelEraserCtx = _pixelEraserCanvas.getContext('2d');
     }
-
-    // Dibujar la imagen actual en el canvas
+    _pixelEraserCanvas.width = imageEl.naturalWidth;
+    _pixelEraserCanvas.height = imageEl.naturalHeight;
     _pixelEraserCtx.clearRect(0, 0, _pixelEraserCanvas.width, _pixelEraserCanvas.height);
     _pixelEraserCtx.drawImage(imageEl, 0, 0);
 
-    // Borrar los píxeles con destination-out (hace transparente)
     const brushSize = AppState.pixelEraserSize;
+    _pixelEraserCtx.save();
     _pixelEraserCtx.globalCompositeOperation = 'destination-out';
     _pixelEraserCtx.beginPath();
     _pixelEraserCtx.arc(posX, posY, brushSize / 2, 0, Math.PI * 2);
     _pixelEraserCtx.fill();
-    _pixelEraserCtx.globalCompositeOperation = 'source-over';
+    _pixelEraserCtx.restore();
 
-    // Actualizar la imagen con debounce para no llamar demasiado seguido
-    if (!_pixelEraserPending) {
-        _pixelEraserPending = true;
-        requestAnimationFrame(() => {
-            const app = getApp();
-            if (app) {
-                app.isModifyingImage = true;
-                app.isPixelEraserStroke = true;
-                app.modificationMessage = null;
-            }
-            DOM.imageDisplay.src = _pixelEraserCanvas.toDataURL('image/png');
-            _pixelEraserPending = false;
-        });
+    _pixelEraserLastPos = { x: posX, y: posY };
+    commitPixelEraserImage(false);
+};
+
+const continuePixelErase = (posX, posY) => {
+    if (!_pixelEraserCanvas || !_pixelEraserCtx) return;
+    const brushSize = AppState.pixelEraserSize;
+    const prev = _pixelEraserLastPos || { x: posX, y: posY };
+
+    _pixelEraserCtx.save();
+    _pixelEraserCtx.globalCompositeOperation = 'destination-out';
+    _pixelEraserCtx.lineCap = 'round';
+    _pixelEraserCtx.lineJoin = 'round';
+    _pixelEraserCtx.lineWidth = brushSize;
+    _pixelEraserCtx.beginPath();
+    _pixelEraserCtx.moveTo(prev.x, prev.y);
+    _pixelEraserCtx.lineTo(posX, posY);
+    _pixelEraserCtx.stroke();
+    _pixelEraserCtx.restore();
+
+    _pixelEraserLastPos = { x: posX, y: posY };
+
+    if (!_pixelEraserPreviewTimer) {
+        _pixelEraserPreviewTimer = setTimeout(() => {
+            _pixelEraserPreviewTimer = null;
+            commitPixelEraserImage(false);
+        }, 60);
     }
+};
+
+const endPixelErase = () => {
+    if (_pixelEraserPreviewTimer) {
+        clearTimeout(_pixelEraserPreviewTimer);
+        _pixelEraserPreviewTimer = null;
+    }
+    _pixelEraserLastPos = null;
+    commitPixelEraserImage(true);
 };
 
 const InteractionController = (() => {
@@ -132,16 +165,16 @@ const InteractionController = (() => {
 
         // Lógica de Slicing Universal (Crear nuevas líneas)
         if (frameAtClick && (e.altKey || e.ctrlKey || e.metaKey)) {
-            // ... (el resto de esta lógica no cambia) ...
-             if (AppState.isLocked) { UIManager.showToast('Desbloquea los frames para editar (L)', 'warning'); return; }
+            if (AppState.isLocked) { UIManager.showToast('Desbloquea los frames para editar (L)', 'warning'); return; }
             e.preventDefault();
             AppState.selectedFrameId = frameAtClick.id;
+            HistoryManager.ensureLocalBaseline(frameAtClick);
             if (frameAtClick.type !== 'group') {
                 frameAtClick.type = 'group'; frameAtClick.hSlices = []; frameAtClick.vSlices = [];
             }
-            if (e.altKey) { frameAtClick.hSlices.push(pos.y - frameAtClick.rect.y); } 
+            if (e.altKey) { frameAtClick.hSlices.push(pos.y - frameAtClick.rect.y); }
             else {
-                const yCoords = [0, ...frameAtClick.hSlices.sort((a, b) => a - b), frameAtClick.rect.h];
+                const yCoords = [0, ...[...frameAtClick.hSlices].sort((a, b) => a - b), frameAtClick.rect.h];
                 const rowIndex = yCoords.findIndex((y, i) => pos.y >= frameAtClick.rect.y + y && pos.y < frameAtClick.rect.y + yCoords[i + 1]);
                 if (rowIndex > -1) {
                     const newVSlice = { id: Date.now(), globalX: null, rowOverrides: { [rowIndex]: pos.x - frameAtClick.rect.x } };
@@ -175,6 +208,7 @@ const InteractionController = (() => {
                     AppState.selectedSlice = null; // Al redimensionar, deseleccionamos cualquier línea
                 } else if (sliceAtClick) {
                     // Si se hizo clic en una línea, nos preparamos para arrastrarla.
+                    HistoryManager.ensureLocalBaseline(frameAtClick);
                     InteractionState.isActionPending = true;
                     InteractionState.pendingAction = 'dragSlice';
                     AppState.selectedSlice = sliceAtClick;
@@ -197,7 +231,6 @@ const InteractionController = (() => {
                 }
                 break;
             case 'create':
-                // ... (sin cambios)
                  if (AppState.isLocked) { UIManager.showToast('Desbloquea los frames para crear nuevos (L)', 'warning'); return; }
                 if (!frameAtClick) {
                     AppState.selectedFrameId = null; AppState.selectedSlice = null;
@@ -212,7 +245,7 @@ const InteractionController = (() => {
             case 'pixelEraser':
                 // Iniciar el borrado de píxeles de la imagen
                 InteractionState.isPixelErasing = true;
-                erasePixelsAt(pos.x, pos.y);
+                beginPixelErase(pos.x, pos.y);
                 return; // No actualizar frames, solo borrar
         }
         
@@ -251,8 +284,10 @@ const InteractionController = (() => {
             const handle = getHandleAtPos(pos);
             const slice = getSliceAtPos(pos, frameAtPos);
             if (handle) {
-                if (handle.includes('t') || handle.includes('b')) DOM.canvas.style.cursor = 'ns-resize';
-                else if (handle.includes('l') || handle.includes('r')) DOM.canvas.style.cursor = 'ew-resize';
+                if (handle === 'tl' || handle === 'br') DOM.canvas.style.cursor = 'nwse-resize';
+                else if (handle === 'tr' || handle === 'bl') DOM.canvas.style.cursor = 'nesw-resize';
+                else if (handle === 't' || handle === 'b') DOM.canvas.style.cursor = 'ns-resize';
+                else if (handle === 'l' || handle === 'r') DOM.canvas.style.cursor = 'ew-resize';
                 else DOM.canvas.style.cursor = 'pointer';
             } else if (slice) {
                 DOM.canvas.style.cursor = slice.axis === 'v' ? 'ew-resize' : 'ns-resize';
@@ -273,7 +308,7 @@ const InteractionController = (() => {
 
         // Si el borrador de píxeles está activo y arrastrando, borrar
         if (InteractionState.isPixelErasing && AppState.activeTool === 'pixelEraser') {
-            erasePixelsAt(pos.x, pos.y);
+            continuePixelErase(pos.x, pos.y);
             // Seguimos adelante para que CanvasView.drawAll() dibuje el cursor
         }
 
@@ -348,7 +383,8 @@ const InteractionController = (() => {
         // Resetear borrador de píxeles
         if (InteractionState.isPixelErasing) {
             InteractionState.isPixelErasing = false;
-            return; // No hace falta updateAll para el borrador de imagen
+            endPixelErase();
+            return;
         }
         // Resetear todos los estados de interacción
         InteractionState.isDrawing = InteractionState.isDragging = InteractionState.isResizing = InteractionState.isDraggingSlice = false;
@@ -381,6 +417,9 @@ const InteractionController = (() => {
     const handleKeyDown = (e) => {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
 
+        // Evitar atajos del editor cuando la pantalla de bienvenida está visible
+        if (DOM.welcomeScreen && DOM.welcomeScreen.style.display !== 'none') return;
+
         // --- LÓGICA DE BORRADO MEJORADA ---
         if ((e.key === 'Delete' || e.key === 'Backspace') && !AppState.isLocked) {
             e.preventDefault();
@@ -389,6 +428,7 @@ const InteractionController = (() => {
             if (AppState.selectedSlice) {
                 const frame = AppState.frames.find(f => f.id === AppState.selectedSlice.frameId);
                 if (frame) {
+                    HistoryManager.ensureLocalBaseline(frame);
                     if (AppState.selectedSlice.axis === 'v') {
                         frame.vSlices.splice(AppState.selectedSlice.index, 1);
                     } else { // axis 'h'
@@ -405,19 +445,22 @@ const InteractionController = (() => {
             }
         }
         
-        if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); HistoryManager.undo(); }
-        if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); HistoryManager.redo(); }
-        if (e.key.toLowerCase() === 'c') { e.preventDefault(); getApp()?.setActiveTool('create'); }
-        if (e.key.toLowerCase() === 'v') { e.preventDefault(); getApp()?.setActiveTool('select'); }
-        if (e.key.toLowerCase() === 'b') { e.preventDefault(); getApp()?.removeBackground(); }
-        if (e.key.toLowerCase() === 'e') { e.preventDefault(); getApp()?.setActiveTool('eraser'); }
-        if (e.key.toLowerCase() === 'p') {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); HistoryManager.undo(); return; }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); HistoryManager.redo(); return; }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+        const key = e.key.toLowerCase();
+        if (key === 'c') { e.preventDefault(); getApp()?.setActiveTool('create'); }
+        if (key === 'v') { e.preventDefault(); getApp()?.setActiveTool('select'); }
+        if (key === 'b') { e.preventDefault(); getApp()?.removeBackground(); }
+        if (key === 'e') { e.preventDefault(); getApp()?.setActiveTool('eraser'); }
+        if (key === 'p') {
             e.preventDefault();
             if (AppState.activeTool === 'pixelEraser') { getApp()?.setActiveTool('select'); getApp()?.hideActivePopup(); }
             else { getApp()?.setActiveTool('pixelEraser'); getApp()?.togglePixelEraserPopup(); }
         }
-        if (e.key.toLowerCase() === 'l') { e.preventDefault(); getApp()?.toggleLock(); }
-        if (e.key.toLowerCase() === 'g') { 
+        if (key === 'l') { e.preventDefault(); getApp()?.toggleLock(); }
+        if (key === 'g') { 
             e.preventDefault(); 
             DOM.snapToGridCheckbox.checked = !DOM.snapToGridCheckbox.checked;
             DOM.snapToGridCheckbox.dispatchEvent(new Event('change'));

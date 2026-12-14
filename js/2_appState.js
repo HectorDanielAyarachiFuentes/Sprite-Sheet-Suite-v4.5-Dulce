@@ -41,13 +41,15 @@ export const AppState = {
         const flattened = [];
         this.frames.forEach(frame => {
             if (frame.type === 'group') {
-                const yCoords = [0, ...frame.hSlices.sort((a, b) => a - b), frame.rect.h];
+                const sortedHSlices = [...frame.hSlices].sort((a, b) => a - b);
+                const sortedVSlices = [...frame.vSlices];
+                const yCoords = [0, ...sortedHSlices, frame.rect.h];
                 for (let i = 0; i < yCoords.length - 1; i++) {
                     const rowY = yCoords[i];
                     const rowH = yCoords[i + 1] - yCoords[i];
                     const xCoordsForRow = [0];
 
-                    frame.vSlices.sort((a, b) => (a.rowOverrides[i] ?? a.globalX) - (b.rowOverrides[i] ?? b.globalX)).forEach(slice => {
+                    [...sortedVSlices].sort((a, b) => (a.rowOverrides[i] ?? a.globalX) - (b.rowOverrides[i] ?? b.globalX)).forEach(slice => {
                         const xPos = slice.rowOverrides[i] !== undefined ? slice.rowOverrides[i] : slice.globalX;
                         if (xPos !== null) {
                             xCoordsForRow.push(xPos);
@@ -103,7 +105,7 @@ export const AppState = {
         const animWidth = animBBox.maxX - animBBox.minX;
         const animHeight = animBBox.maxY - animBBox.minY;
 
-        if (animHeight === 0 || animWidth === 0) return 1;
+        if (animHeight <= 0 || animWidth <= 0) return 1;
         return animWidth / animHeight;
     }
 };

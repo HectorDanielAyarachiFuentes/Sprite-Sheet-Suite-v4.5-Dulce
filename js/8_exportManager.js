@@ -225,7 +225,7 @@ ${keyframesSteps}
             const animFrames = AppState.getAnimationFrames();
             if (animFrames.length === 0) {
                 UIManager.showToast("No hay frames en el clip activo para exportar.", 'warning');
-                return;
+                return Promise.resolve();
             }
             if (showLoader) UIManager.showLoader('Generando GIF...');
 
@@ -234,118 +234,108 @@ ${keyframesSteps}
                 UIManager.showToast('La librería GIF no se cargó correctamente.', 'danger');
                 console.error("GIF library is not defined. Check the script tag in index.html and internet connection.");
                 UIManager.hideLoader();
-                return;
+                return Promise.reject(new Error('GIF library not loaded'));
             }
 
-            try {
-                const isTransparent = DOM.gifTransparentBg.checked;
-                const bgColor = DOM.gifBgColor.value;
-                const gifWidth = parseInt(DOM.gifWidthInput.value, 10) || 128;
-                const gifHeight = parseInt(DOM.gifHeightInput.value, 10) || 128;
-                // --- LÓGICA DE CÁLCULO DE TAMAÑO MEJORADA ---
-                // 1. Calcular el bounding box de toda la animación para un tamaño consistente.
-                const animBBox = {
-                    minX: Math.min(...animFrames.map(f => -f.offset.x)),
-                    minY: Math.min(...animFrames.map(f => -f.offset.y)),
-                    maxX: Math.max(...animFrames.map(f => -f.offset.x + f.rect.w)),
-                    maxY: Math.max(...animFrames.map(f => -f.offset.y + f.rect.h)),
-                };
-                const animWidth = animBBox.maxX - animBBox.minX;
-                const animHeight = animBBox.maxY - animBBox.minY;
+            return new Promise((resolve, reject) => {
+                try {
+                    const isTransparent = DOM.gifTransparentBg.checked;
+                    const bgColor = DOM.gifBgColor.value;
+                    const gifWidth = parseInt(DOM.gifWidthInput.value, 10) || 128;
+                    const gifHeight = parseInt(DOM.gifHeightInput.value, 10) || 128;
+                    const animBBox = {
+                        minX: Math.min(...animFrames.map(f => -f.offset.x)),
+                        minY: Math.min(...animFrames.map(f => -f.offset.y)),
+                        maxX: Math.max(...animFrames.map(f => -f.offset.x + f.rect.w)),
+                        maxY: Math.max(...animFrames.map(f => -f.offset.y + f.rect.h)),
+                    };
+                    const animWidth = animBBox.maxX - animBBox.minX;
+                    const animHeight = animBBox.maxY - animBBox.minY;
 
-                // 2. Calcular la escala para cada eje. Esto permite estirar si la proporción no se mantiene.
-                // --- CORRECCIÓN: Calcular una escala única para mantener la proporción ---
-                const scale = Math.min(gifWidth / animWidth, gifHeight / animHeight);
-                const scaledAnimWidth = animWidth * scale;
-                const scaledAnimHeight = animHeight * scale;
+                    const scale = Math.min(gifWidth / animWidth, gifHeight / animHeight);
+                    const scaledAnimWidth = animWidth * scale;
+                    const scaledAnimHeight = animHeight * scale;
 
-                // Calcular offsets para centrar la animación dentro del canvas del GIF
-                const canvasOffsetX = (gifWidth - scaledAnimWidth) / 2;
-                const canvasOffsetY = (gifHeight - scaledAnimHeight) / 2;
+                    const canvasOffsetX = (gifWidth - scaledAnimWidth) / 2;
+                    const canvasOffsetY = (gifHeight - scaledAnimHeight) / 2;
 
-                const gifOptions = {
-                    workers: 2,
-                    quality: 10,
-                    workerScript: 'js/gif.worker.js',
-                    transparent: isTransparent ? 0xFF00FF : null,
-                    width: gifWidth,
-                    height: gifHeight
-                };
+                    const gifOptions = {
+                        workers: 2,
+                        quality: 10,
+                        workerScript: 'js/gif.worker.js',
+                        transparent: isTransparent ? 0xFF00FF : null,
+                        width: gifWidth,
+                        height: gifHeight
+                    };
 
-                const gif = new GIF(gifOptions);
-                const tempCanvas = document.createElement('canvas');
-                const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
-                tempCanvas.width = gifWidth;
-                tempCanvas.height = gifHeight;
+                    const gif = new GIF(gifOptions);
+                    const tempCanvas = document.createElement('canvas');
+                    const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+                    tempCanvas.width = gifWidth;
+                    tempCanvas.height = gifHeight;
+                    tempCtx.imageSmoothingEnabled = false;
 
-                // Para un look pixel-perfect, deshabilitamos el suavizado.
-                tempCtx.imageSmoothingEnabled = false;
+                    animFrames.forEach(frame => {
+                        const { x, y, w, h } = frame.rect;
 
-                animFrames.forEach(frame => {
-                    const { x, y, w, h } = frame.rect;
-
-                    // 1. Preparar el fondo del canvas para este frame.
-                    if (isTransparent) {
-                        // Limpiar el canvas para que el fondo sea transparente antes de dibujar el sprite.
-                        tempCtx.clearRect(0, 0, gifWidth, gifHeight);
-                    } else {
-                        // Rellenar con el color de fondo elegido para aplanar la transparencia del PNG.
-                        tempCtx.fillStyle = bgColor;
-                        tempCtx.fillRect(0, 0, gifWidth, gifHeight);
-                    }
-
-                    // 2. Calcular la posición y tamaño del sprite DENTRO del canvas del GIF.
-                    const drawW = w * scale;
-                    const drawH = h * scale;
-                    const drawX = canvasOffsetX + (-frame.offset.x - animBBox.minX) * scale;
-                    const drawY = canvasOffsetY + (-frame.offset.y - animBBox.minY) * scale;
-
-                    // 3. Dibujar el sprite en el canvas.
-                    tempCtx.drawImage(DOM.imageDisplay, x, y, w, h, drawX, drawY, drawW, drawH);
-
-                    if (isTransparent) {
-                        // 4. Para transparencia, procesar píxeles para evitar el contorno magenta.
-                        const imageData = tempCtx.getImageData(0, 0, gifWidth, gifHeight);
-                        const data = imageData.data;
-                        const alphaThreshold = 10; // Umbral de alfa para considerar un píxel como transparente.
-
-                        for (let i = 0; i < data.length; i += 4) {
-                            if (data[i + 3] < alphaThreshold) {
-                                // Convertir a magenta y hacerlo opaco. gif.js usará este color como la clave de transparencia.
-                                // Hacerlo opaco evita que el canvas o la librería se confundan con píxeles "magenta transparentes".
-                                data[i] = 255;     // R
-                                data[i + 1] = 0;   // G
-                                data[i + 2] = 255; // B
-                                data[i + 3] = 255; // A (Hacer opaco)
-                            }
+                        if (isTransparent) {
+                            tempCtx.clearRect(0, 0, gifWidth, gifHeight);
+                        } else {
+                            tempCtx.fillStyle = bgColor;
+                            tempCtx.fillRect(0, 0, gifWidth, gifHeight);
                         }
-                        gif.addFrame(imageData, { copy: true, delay: 1000 / AppState.animation.fps });
-                    } else {
-                        // 4. Si tiene fondo sólido, el canvas ya está listo para ser añadido.
-                        gif.addFrame(tempCanvas, { copy: true, delay: 1000 / AppState.animation.fps });
-                    }
-                });
 
-                gif.on('finished', (blob) => {
-                    const link = document.createElement('a');
-                    link.href = URL.createObjectURL(blob);
-                    link.download = `${AppState.currentFileName.split('.')[0]}_${AppState.getActiveClip().name}.gif`;
-                    link.click();
-                    URL.revokeObjectURL(link.href);
-                    if (showLoader) UIManager.showToast('GIF exportado con éxito.', 'success');
+                        const drawW = w * scale;
+                        const drawH = h * scale;
+                        const drawX = canvasOffsetX + (-frame.offset.x - animBBox.minX) * scale;
+                        const drawY = canvasOffsetY + (-frame.offset.y - animBBox.minY) * scale;
+
+                        tempCtx.drawImage(DOM.imageDisplay, x, y, w, h, drawX, drawY, drawW, drawH);
+
+                        if (isTransparent) {
+                            const imageData = tempCtx.getImageData(0, 0, gifWidth, gifHeight);
+                            const data = imageData.data;
+                            const alphaThreshold = 10;
+
+                            for (let i = 0; i < data.length; i += 4) {
+                                if (data[i + 3] < alphaThreshold) {
+                                    data[i] = 255;
+                                    data[i + 1] = 0;
+                                    data[i + 2] = 255;
+                                    data[i + 3] = 255;
+                                }
+                            }
+                            gif.addFrame(imageData, { copy: true, delay: 1000 / AppState.animation.fps });
+                        } else {
+                            gif.addFrame(tempCanvas, { copy: true, delay: 1000 / AppState.animation.fps });
+                        }
+                    });
+
+                    gif.on('finished', (blob) => {
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = `${AppState.currentFileName.split('.')[0]}_${AppState.getActiveClip().name}.gif`;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+                        if (showLoader) {
+                            UIManager.showToast('GIF exportado con éxito.', 'success');
+                            UIManager.hideLoader();
+                        }
+                        resolve(blob);
+                    });
+
+                    gif.on('progress', (p) => {
+                        if (showLoader) UIManager.showLoader(`Generando GIF: ${Math.round(p * 100)}%`);
+                    });
+
+                    gif.render();
+                } catch (error) {
+                    console.error("Error exporting GIF:", error);
+                    UIManager.showToast('Error al exportar GIF.', 'danger');
                     if (showLoader) UIManager.hideLoader();
-                });
-                
-                gif.on('progress', (p) => {
-                    if (showLoader) UIManager.showLoader(`Generando GIF: ${Math.round(p * 100)}%`);
-                });
-
-                gif.render();
-            } catch (error) {
-                console.error("Error exporting GIF:", error);
-                UIManager.showToast('Error al exportar GIF.', 'danger');
-                if (showLoader) UIManager.hideLoader();
-            }
+                    reject(error);
+                }
+            });
         },
 
         exportCode() {
@@ -364,8 +354,16 @@ ${keyframesSteps}
             DOM.htmlLineNumbers.innerHTML = genLines(htmlCode);
             DOM.cssLineNumbers.innerHTML = genLines(cssCode);
 
-            const iframeContent = `<!DOCTYPE html><html><head><style>${cssCode}</style></head><body>${htmlCode.match(/<body>([\s\S]*)<\/body>/)[1]}</body></html>`;
+            // En srcdoc, reemplazar el nombre de archivo por el src real en memoria (data URL) para que la vista previa cargue
+            const previewCss = cssCode.replace(
+                `url('${AppState.currentFileName}')`,
+                `url('${DOM.imageDisplay.src}')`
+            );
+            const iframeContent = `<!DOCTYPE html><html><head><style>${previewCss}</style></head><body>${htmlCode.match(/<body>([\s\S]*)<\/body>/)[1]}</body></html>`;
             DOM.livePreviewIframe.srcdoc = iframeContent;
+            if (DOM.livePreviewIframe.parentElement) {
+                DOM.livePreviewIframe.parentElement.style.display = 'block';
+            }
 
             DOM.codePreviewContainer.style.display = 'grid';
             UIManager.showToast('Código HTML/CSS generado.', 'success');
@@ -421,8 +419,8 @@ ${keyframesSteps}
                 await this.exportZip(false);
                 await this.downloadCodeAsZip();
                 this.downloadJson();
-                this.exportGif(false);
-                UIManager.showToast('Todas las exportaciones han comenzado.', 'success');
+                await this.exportGif(false);
+                UIManager.showToast('Todas las exportaciones han finalizado.', 'success');
             } catch (error) {
                 console.error("Error en exportación múltiple:", error);
                 UIManager.showToast('Ocurrió un error durante la exportación múltiple.', 'danger');

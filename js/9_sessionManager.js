@@ -66,14 +66,15 @@ const SessionManager = (() => {
 
         loadLast() {
             const savedState = localStorage.getItem('spriteSheetLastSession');
-            if (savedState) {
-                // En lugar de cargar el proyecto aquí, se lo pasamos al App principal.
-                // Esto se hace para que el evento onload en main.js pueda manejar la recarga.
+            if (!savedState) return;
+            try {
                 const state = JSON.parse(savedState);
-                if (state.imageSrc) {
-                     // Simulamos una carga de proyecto
+                if (state && state.imageSrc) {
                     window.dispatchEvent(new CustomEvent('loadProjectState', { detail: state }));
                 }
+            } catch (e) {
+                console.warn('Sesión guardada corrupta en localStorage, ignorando:', e);
+                localStorage.removeItem('spriteSheetLastSession');
             }
         },
         
@@ -128,7 +129,22 @@ const SessionManager = (() => {
             history.forEach(item => {
                 const li = document.createElement('li');
                 li.dataset.historyId = item.id;
-                li.innerHTML = `<img src="${item.thumb}" class="history-thumb" alt="thumb"><span class="history-name">${item.name}</span><button class="delete-history-btn" title="Eliminar">✖</button>`;
+
+                const img = document.createElement('img');
+                img.src = item.thumb;
+                img.className = 'history-thumb';
+                img.alt = 'thumb';
+
+                const span = document.createElement('span');
+                span.className = 'history-name';
+                span.textContent = item.name;
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'delete-history-btn';
+                delBtn.title = 'Eliminar';
+                delBtn.textContent = '✖';
+
+                li.append(img, span, delBtn);
                 DOM.projectHistoryList.appendChild(li);
             });
         },

@@ -28,6 +28,30 @@ const HistoryManager = (() => {
         DOM.redoButton.disabled = !localRedo && !globalRedo;
     };
 
+    const resetLocalState = () => {
+        localHistoryStack = [];
+        localHistoryIndex = -1;
+        localHistoryFrameId = null;
+        updateButtons();
+    };
+
+    const serializeLocalFrame = (frame) => JSON.stringify({
+        type: frame.type,
+        hSlices: frame.hSlices || [],
+        vSlices: frame.vSlices || []
+    });
+
+    const applyLocalState = (frame, stateString) => {
+        const state = JSON.parse(stateString);
+        frame.type = state.type || (state.hSlices?.length || state.vSlices?.length ? 'group' : 'simple');
+        frame.hSlices = state.hSlices || [];
+        frame.vSlices = state.vSlices || [];
+        if (frame.type !== 'group') {
+            delete frame.hSlices;
+            delete frame.vSlices;
+        }
+    };
+
     const loadState = (stateString) => {
         const state = JSON.parse(stateString);
         AppState.frames = state.frames;
@@ -36,6 +60,7 @@ const HistoryManager = (() => {
         AppState.subFrameOffsets = state.subFrameOffsets || {};
         AppState.selectedFrameId = null;
         AppState.selectedSubFrameId = null;
+        AppState.selectedSlice = null;
         localHistoryStack = [];
         localHistoryIndex = -1;
         localHistoryFrameId = null;
@@ -46,6 +71,15 @@ const HistoryManager = (() => {
         updateButtons,
         setOnChangeCallback: (callback) => {
             onHistoryChangeCallback = callback;
+        },
+        ensureLocalBaseline: (frame) => {
+            if (!frame) return;
+            if (localHistoryFrameId !== frame.id || localHistoryStack.length === 0) {
+                localHistoryStack = [serializeLocalFrame(frame)];
+                localHistoryIndex = 0;
+                localHistoryFrameId = frame.id;
+                updateButtons();
+            }
         },
         saveGlobalState: () => {
             historyStack = historyStack.slice(0, historyIndex + 1);
@@ -58,6 +92,7 @@ const HistoryManager = (() => {
             historyIndex++;
             localHistoryStack = [];
             localHistoryIndex = -1;
+            localHistoryFrameId = null;
             updateButtons(); 
             notifyChange(false); // Guardar metadatos en sesión sin redibujar todo
         },
@@ -70,10 +105,7 @@ const HistoryManager = (() => {
                 localHistoryFrameId = AppState.selectedFrameId;
             }
             localHistoryStack = localHistoryStack.slice(0, localHistoryIndex + 1);
-            localHistoryStack.push(JSON.stringify({
-                hSlices: frame.hSlices,
-                vSlices: frame.vSlices
-            }));
+            localHistoryStack.push(serializeLocalFrame(frame));
             localHistoryIndex++;
             updateButtons(); 
             notifyChange(false); // Guardar metadatos en sesión sin redibujar todo
@@ -82,30 +114,32 @@ const HistoryManager = (() => {
             if (localHistoryIndex > 0) {
                 localHistoryIndex--;
                 const frame = AppState.frames.find(f => f.id === localHistoryFrameId);
-                const state = JSON.parse(localHistoryStack[localHistoryIndex]);
                 if (frame) {
-                    frame.hSlices = state.hSlices;
-                    frame.vSlices = state.vSlices;
+                    applyLocalState(frame, localHistoryStack[localHistoryIndex]);
                 }
+                AppState.selectedSlice = null;
+                updateButtons();
                 notifyChange(true); // Redibujar y guardar estado deshecho
             } else if (historyIndex > 0) {
                 historyIndex--;
                 loadState(historyStack[historyIndex]);
+                updateButtons();
             }
         },
         redo: () => {
             if (localHistoryIndex < localHistoryStack.length - 1) {
                 localHistoryIndex++;
                 const frame = AppState.frames.find(f => f.id === localHistoryFrameId);
-                const state = JSON.parse(localHistoryStack[localHistoryIndex]);
                 if (frame) {
-                    frame.hSlices = state.hSlices;
-                    frame.vSlices = state.vSlices;
+                    applyLocalState(frame, localHistoryStack[localHistoryIndex]);
                 }
+                AppState.selectedSlice = null;
+                updateButtons();
                 notifyChange(true); // Redibujar y guardar estado rehecho
             } else if (historyIndex < historyStack.length - 1) {
                 historyIndex++;
                 loadState(historyStack[historyIndex]);
+                updateButtons();
             }
         },
         getHistoryState: () => ({
@@ -115,14 +149,13 @@ const HistoryManager = (() => {
         setHistoryState: (state) => {
             historyStack = state.historyStack || [];
             historyIndex = state.historyIndex === undefined ? -1 : state.historyIndex;
+            updateButtons();
         },
+        resetLocal: resetLocalState,
         reset: () => {
             historyStack = [];
             historyIndex = -1;
-            localHistoryStack = [];
-            localHistoryIndex = -1;
-            localHistoryFrameId = null;
-            updateButtons();
+            resetLocalState();
         }
     };
 })();

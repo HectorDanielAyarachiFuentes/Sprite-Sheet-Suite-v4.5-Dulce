@@ -79,6 +79,8 @@ export const DOM = {
     frameInspectorToolButton: document.getElementById('frame-inspector-tool-button'),
     editorArea: document.getElementById('editor-area'),
     imageContainer: document.getElementById('image-container'),
+    documentTitle: document.getElementById('document-title'),
+    closeTabBtn: document.querySelector('.close-tab-btn'),
     zoomOutButton: document.getElementById('zoom-out-button'),
     zoomInButton: document.getElementById('zoom-in-button'),
     zoomFitButton: document.getElementById('zoom-fit-button'),
@@ -118,7 +120,7 @@ export const DOM = {
     closeOffsetEditorModalBtn: document.getElementById('close-offset-editor-modal'),
     unifyFromEditorBtn: document.getElementById('unify-from-editor-btn'),
     loadingOverlay: document.getElementById('loading-overlay'),
-    allControls: document.querySelectorAll('button, input, select'),
+    allControls: document.querySelectorAll('.app-container button, .app-container input, .app-container select'),
 };
 
 // Centralizamos también los contextos de los canvas

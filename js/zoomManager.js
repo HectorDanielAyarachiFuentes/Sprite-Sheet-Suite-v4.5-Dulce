@@ -8,8 +8,31 @@ import { CanvasView } from './5_canvasView.js';
 export const ZoomManager = {
     apply() {
         DOM.imageContainer.style.transform = `scale(${AppState.zoomLevel})`;
-        DOM.zoomDisplay.textContent = `${Math.round(AppState.zoomLevel * 100)}%`;
+        const pct = `${Math.round(AppState.zoomLevel * 100)}%`;
+        DOM.zoomDisplay.textContent = pct;
+        if (DOM.documentTitle) {
+            DOM.documentTitle.textContent = `${AppState.currentFileName} @ ${pct}`;
+        }
         CanvasView.drawAll();
+    },
+    zoomAt(newZoom, clientX, clientY) {
+        const clamped = Math.max(0.1, Math.min(16, newZoom));
+        const oldZoom = AppState.zoomLevel;
+        if (Math.abs(clamped - oldZoom) < 1e-4) return;
+
+        const rect = DOM.canvas.getBoundingClientRect();
+        const imgX = (clientX - rect.left) / oldZoom;
+        const imgY = (clientY - rect.top) / oldZoom;
+
+        AppState.zoomLevel = clamped;
+        this.apply();
+
+        const newRect = DOM.canvas.getBoundingClientRect();
+        const targetClientX = newRect.left + imgX * clamped;
+        const targetClientY = newRect.top + imgY * clamped;
+        DOM.editorArea.scrollLeft += targetClientX - clientX;
+        DOM.editorArea.scrollTop += targetClientY - clientY;
+        CanvasView.drawRulers();
     },
     zoomIn() {
         AppState.zoomLevel = Math.min(AppState.zoomLevel * 1.25, 16);

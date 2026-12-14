@@ -7,6 +7,17 @@ import { InteractionState, getResizeHandles } from './interactionState.js';
 
 const CanvasView = (() => {
     const HANDLE_SIZE = 8;
+
+    const getTheme = () => {
+        const styles = getComputedStyle(document.documentElement);
+        return {
+            danger: styles.getPropertyValue('--danger').trim() || '#f7768e',
+            warning: styles.getPropertyValue('--warning').trim() || '#e0af68',
+            primary: styles.getPropertyValue('--primary').trim() || '#7aa2f7',
+            panelHeader: styles.getPropertyValue('--ps-bg-panel-header').trim() || '#252743',
+            fontSans: styles.getPropertyValue('--font-sans').trim() || '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+        };
+    };
     
     const drawGrid = () => {
         if (!AppState.isSnapToGridEnabled || AppState.gridSize <= 0) return;
@@ -33,6 +44,7 @@ const CanvasView = (() => {
 
     return {
         drawAll() {
+            const theme = getTheme();
             CTX.main.clearRect(0, 0, DOM.canvas.width, DOM.canvas.height);
             drawGrid(); // Dibujar la cuadrícula primero
 
@@ -41,18 +53,18 @@ const CanvasView = (() => {
 
             AppState.frames.forEach(frame => {
                 const isSelected = AppState.selectedFrameId === frame.id;
-                CTX.main.strokeStyle = isSelected ? 'var(--danger)' : 'rgba(122, 162, 247, 0.5)';
+                CTX.main.strokeStyle = isSelected ? theme.danger : 'rgba(122, 162, 247, 0.5)';
                 CTX.main.lineWidth = isSelected ? 2 / AppState.zoomLevel : 1 / AppState.zoomLevel;
                 CTX.main.setLineDash(frame.type === 'group' ? [4 / AppState.zoomLevel, 4 / AppState.zoomLevel] : []);
                 CTX.main.strokeRect(frame.rect.x, frame.rect.y, frame.rect.w, frame.rect.h);
                 CTX.main.setLineDash([]);
 
-                if (isSelected && !AppState.isLocked) this.drawResizeHandles(frame.rect);
+                if (isSelected && !AppState.isLocked) this.drawResizeHandles(frame.rect, theme);
 
                 if (frame.type === 'group') {
-                    const sliceColor = '#f7768e';
-                    const overrideColor = '#e0af68';
-                    const selectedSliceColor = 'var(--warning)'; // Color para la línea seleccionada
+                    const sliceColor = theme.danger;
+                    const overrideColor = theme.warning;
+                    const selectedSliceColor = theme.warning; // Color para la línea seleccionada
                     CTX.main.lineWidth = 1 / AppState.zoomLevel;
 
                     // --- MODIFICADO --- Dibujar slices horizontales con resaltado de selección
@@ -65,8 +77,8 @@ const CanvasView = (() => {
                         CTX.main.stroke();
                     });
 
-                    // --- MODIFICADO --- Dibujar slices verticales con resaltado de selección
-                    const yCoords = [0, ...frame.hSlices.sort((a, b) => a - b), frame.rect.h];
+                    // --- MODIFICADO --- Dibujar slices verticales con resaltado de selección (sin mutar frame.hSlices)
+                    const yCoords = [0, ...[...frame.hSlices].sort((a, b) => a - b), frame.rect.h];
                     for (let i = 0; i < yCoords.length - 1; i++) {
                         const rowYStart = frame.rect.y + yCoords[i];
                         const rowYEnd = frame.rect.y + yCoords[i + 1];
@@ -92,8 +104,8 @@ const CanvasView = (() => {
                 const isSelected = AppState.selectedSubFrameId === subFrame.id;
 
                 if (isSelected) {
-                    CTX.main.fillStyle = 'rgba(255, 236, 179, 0.4)'; // Amarillo para resaltar
-                    CTX.main.strokeStyle = 'var(--warning)';
+                    CTX.main.fillStyle = 'rgba(224, 175, 104, 0.28)'; // Amarillo para resaltar
+                    CTX.main.strokeStyle = theme.warning;
                     CTX.main.lineWidth = 2 / AppState.zoomLevel;
                     CTX.main.fillRect(subFrame.rect.x, subFrame.rect.y, subFrame.rect.w, subFrame.rect.h);
                     CTX.main.strokeRect(subFrame.rect.x, subFrame.rect.y, subFrame.rect.w, subFrame.rect.h);
@@ -103,8 +115,8 @@ const CanvasView = (() => {
                 }
 
                 if (subFrame.rect.w > 8 && subFrame.rect.h > 8) {
-                    CTX.main.fillStyle = isSelected ? 'var(--warning)' : (isIncluded ? 'rgba(255,255,255,0.8)' : 'rgba(169,177,214,0.6)');
-                    CTX.main.font = `${12 / AppState.zoomLevel}px var(--font-sans)`;
+                    CTX.main.fillStyle = isSelected ? theme.warning : (isIncluded ? 'rgba(255,255,255,0.8)' : 'rgba(169,177,214,0.6)');
+                    CTX.main.font = `${12 / AppState.zoomLevel}px ${theme.fontSans}`;
                     const idText = typeof subFrame.id === 'string' ? subFrame.id.split('_')[0] : subFrame.id;
                     CTX.main.fillText(`F${idText}`, subFrame.rect.x + (4 / AppState.zoomLevel), subFrame.rect.y + (14 / AppState.zoomLevel));
                 }
@@ -132,7 +144,7 @@ const CanvasView = (() => {
             }
 
             if (InteractionState.isDrawing && InteractionState.newRect) {
-                CTX.main.strokeStyle = 'var(--warning)';
+                CTX.main.strokeStyle = theme.warning;
                 CTX.main.lineWidth = 1 / AppState.zoomLevel;
                 CTX.main.strokeRect(InteractionState.newRect.x, InteractionState.newRect.y, InteractionState.newRect.w, InteractionState.newRect.h);
             }
@@ -172,21 +184,29 @@ const CanvasView = (() => {
 
             this.drawRulers();
         },
-        drawResizeHandles(rect) {
+        drawResizeHandles(rect, theme = getTheme()) {
             const handleSize = HANDLE_SIZE / AppState.zoomLevel;
-            CTX.main.fillStyle = 'var(--danger)';
+            CTX.main.fillStyle = theme.danger;
             const half = handleSize / 2;
             const handles = getResizeHandles(rect);
             Object.values(handles).forEach(handle => CTX.main.fillRect(handle.x - half, handle.y - half, handleSize, handleSize));
         },
         drawRulers() {
+            const theme = getTheme();
+            const targetTopW = Math.max(1, (DOM.editorArea.clientWidth || 300) - 30);
+            const targetLeftH = Math.max(1, (DOM.editorArea.clientHeight || 300) - 30);
+            if (DOM.rulerTop.width !== targetTopW) DOM.rulerTop.width = targetTopW;
+            if (DOM.rulerTop.height !== 30) DOM.rulerTop.height = 30;
+            if (DOM.rulerLeft.width !== 30) DOM.rulerLeft.width = 30;
+            if (DOM.rulerLeft.height !== targetLeftH) DOM.rulerLeft.height = targetLeftH;
+
             CTX.rulerTop.clearRect(0, 0, DOM.rulerTop.width, DOM.rulerTop.height);
             CTX.rulerLeft.clearRect(0, 0, DOM.rulerLeft.width, DOM.rulerLeft.height);
 
             // Fondo del panel para que la regla no se vea transparente/negra
-            CTX.rulerTop.fillStyle = '#252743';
+            CTX.rulerTop.fillStyle = theme.panelHeader;
             CTX.rulerTop.fillRect(0, 0, DOM.rulerTop.width, DOM.rulerTop.height);
-            CTX.rulerLeft.fillStyle = '#252743';
+            CTX.rulerLeft.fillStyle = theme.panelHeader;
             CTX.rulerLeft.fillRect(0, 0, DOM.rulerLeft.width, DOM.rulerLeft.height);
 
             if (!DOM.imageDisplay.src || !DOM.imageDisplay.complete) return;
@@ -194,20 +214,22 @@ const CanvasView = (() => {
             const scrollLeft = DOM.editorArea.scrollLeft;
             const scrollTop = DOM.editorArea.scrollTop;
 
-            const rulerTextColor = '#7aa2f7';   // azul acento — visible sobre el fondo oscuro
-            const rulerTickColor = '#4a5080';    // gris-azul para los ticks menores
+            const rulerTextColor = theme.primary;   // azul acento — visible sobre el fondo oscuro
+            const rulerTickColor = '#4a5080';       // gris-azul para los ticks menores
 
-            CTX.rulerTop.font = CTX.rulerLeft.font = '10px var(--font-sans)';
+            CTX.rulerTop.font = CTX.rulerLeft.font = `10px ${theme.fontSans}`;
             CTX.rulerTop.fillStyle = CTX.rulerLeft.fillStyle = rulerTextColor;
             CTX.rulerTop.strokeStyle = CTX.rulerLeft.strokeStyle = rulerTickColor;
 
             let step = 10;
+            if (AppState.zoomLevel >= 4) step = 5;
             if (AppState.zoomLevel < 0.5) step = 50;
             if (AppState.zoomLevel < 0.2) step = 100;
             const majorStep = step * 5;
 
             for (let x = 0; x <= DOM.imageDisplay.naturalWidth; x += step) {
-                const screenX = (x * AppState.zoomLevel) - scrollLeft;
+                const screenX = Math.round(x * AppState.zoomLevel - scrollLeft) + 0.5;
+                if (screenX < -40 || screenX > DOM.rulerTop.width + 40) continue;
                 const isMajor = x % majorStep === 0;
                 CTX.rulerTop.beginPath();
                 CTX.rulerTop.moveTo(screenX, isMajor ? 15 : 22);
@@ -217,7 +239,8 @@ const CanvasView = (() => {
             }
 
             for (let y = 0; y <= DOM.imageDisplay.naturalHeight; y += step) {
-                const screenY = (y * AppState.zoomLevel) - scrollTop;
+                const screenY = Math.round(y * AppState.zoomLevel - scrollTop) + 0.5;
+                if (screenY < -40 || screenY > DOM.rulerLeft.height + 40) continue;
                 const isMajor = y % majorStep === 0;
                 CTX.rulerLeft.beginPath();
                 CTX.rulerLeft.moveTo(isMajor ? 15 : 22, screenY);

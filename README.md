@@ -26,9 +26,9 @@ Esta no es una simple herramienta de corte. Es una estación de trabajo completa
 | ▶️ **Preview en Vivo** | Canvas de previsualización con controles SVG premium y slider de FPS. |
 | 📏 **Regla Pixel-Perfect** | Regla superior e izquierda con zoom dinámico, coloreada con el acento azul del tema. |
 | ↩️ **Undo / Redo** | Doble pila de historial: global (frames/clips) y local (slices del frame activo). |
-| 💾 **Persistencia** | Auto-guardado en `localStorage`. Historial de los últimos 5 proyectos. |
+| 💾 **Persistencia** | Auto-guardado en `localStorage`. Historial de los últimos 2 proyectos con control de cuota. |
 | 📤 **Exportación Total** | Frames como ZIP · GIF animado · HTML/CSS · JSON para Phaser 3 / Godot. |
-| 🔍 **Zoom + Snap** | Rueda del ratón para zoom. Snap-to-grid para alineación pixel perfecta. |
+| 🔍 **Zoom + Snap** | Rueda del ratón para zoom centrado en el cursor. Snap-to-grid para alineación pixel perfecta. |
 | 🪄 **Eliminar Fondo** | Varita mágica por tolerancia de color con suavizado de bordes configurable. |
 | 🖌️ **Borrador de Píxeles** | Pincel de borrado destructivo con vista previa circular animada en el canvas. |
 
@@ -38,28 +38,24 @@ Esta no es una simple herramienta de corte. Es una estación de trabajo completa
 
 ```
 HTML5 · CSS3 (Vanilla, sin frameworks) · JavaScript ES6+ (módulos nativos)
-├── JSZip       → Exportación de frames individuales en .zip
-├── SortableJS  → Drag & drop de frames en la lista de clips
-└── gif.js      → Codificación GIF en un Web Worker separado
+├── JSZip   → Exportación de frames individuales y código en .zip
+└── gif.js  → Codificación GIF en un Web Worker separado
 ```
 
-**Sin Node, sin bundler, sin dependencias de build.** Abre `index.html` y funciona.
+**Sin Node, sin bundler, sin dependencias de build.** Sirve la carpeta con cualquier servidor estático y funciona.
 
 ---
 
 ## 🚀 Cómo Empezar
 
 ```bash
-# Opción 1 — Servidor local (recomendado para módulos ES6)
+# Servidor local (necesario para módulos ES6 nativos)
 npx serve .
 # o
 python -m http.server 3000
-
-# Opción 2 — Abrir directamente en Chrome/Firefox
-# Arrastra index.html al navegador
 ```
 
-1. **Arrastra** una imagen de sprite sheet a la pantalla de bienvenida (o usa el botón de carga).
+1. **Arrastra** una imagen de sprite sheet a la pantalla de bienvenida, **pégala** con `Ctrl+V` o prueba uno de los **ejemplos rápidos**.
 2. **Define tu parrilla** con los botones de generación automática o dibujando frames a mano.
 3. **Crea tus clips** de animación en el panel derecho y selecciona los frames.
 4. **Previsualiza** en tiempo real y **exporta** en el formato que necesites.
@@ -296,31 +292,28 @@ Exportación JSON
 Guarda **dos tipos de datos** por separado:
 
 ```
-localStorage["spriteSheetHistory"]  →  array de hasta 5 proyectos
+localStorage["spriteSheetHistory"]  →  array de hasta 2 proyectos
   cada proyecto = {
-    fileName,        // nombre del archivo original
-    frames,          // array de frames
-    clips,           // array de clips
-    subFrameOffsets, // offsets de sub-frames
-    imageData,       // ← imagen completa en base64 (solo al guardar con imagen)
-    thumbnail        // miniatura 60×60px para el historial
+    id,              // timestamp del guardado
+    name,            // nombre del archivo original
+    thumb            // miniatura 40×40px para el historial
   }
+localStorage["history_<id>"]        →  estado completo + imageSrc en base64
 ```
 
-> La imagen **no se guarda en cada operación** (sería muy lento). Solo se guarda cuando se carga un archivo nuevo. Las operaciones de undo/redo llaman a `saveCurrent(false)` que solo actualiza metadatos.
+> La imagen **no se guarda en cada operación** (sería muy lento). Solo se guarda cuando se carga o modifica la imagen. Las operaciones de undo/redo llaman a `saveCurrent(false)` que solo actualiza metadatos.
 
 ---
 
 ### 🔍 `spriteDetection.js` — Detección Automática
 
-**Líneas:** ~3000+ | **Rol:** Algoritmo de detección de sprites por color de fondo.
+**Líneas:** ~380 | **Rol:** Algoritmo de detección de sprites por color de fondo en Web Worker.
 
-Utiliza un flood-fill modificado que:
+Utiliza un flood-fill con caché por huella de imagen que:
 1. Muestrea el color del borde como "fondo"
-2. Escanea todos los píxeles con `getImageData()`
+2. Filtra ruido aislado y ejecuta BFS en un Web Worker (`processImageData`)
 3. Agrupa píxeles no-fondo en regiones conectadas
-4. Calcula bounding boxes y filtra ruido
-5. Opcionalmente fusiona regiones adyacentes de un mismo sprite
+4. Calcula bounding boxes y aplica filtrado adaptativo por área mediana (`filterNoisySprites`)
 
 ---
 
@@ -369,20 +362,24 @@ El tema visual está definido completamente en `style.css` como variables CSS:
 ```
 Sprite-Sheet-Suite-v4.5-Dulce/
 ├── index.html              # UI completa, un solo archivo HTML
-├── style.css               # Tema Dulce (Tokyo Night), ~1200 líneas
+├── style.css               # Tema Dulce (Tokyo Night), ~1550 líneas
 ├── js/
-│   ├── main.js             # Orquestador principal + lógica de generación de grilla
+│   ├── main.js             # Orquestador principal + generación de grilla
 │   ├── 1_dom.js            # Referencias centralizadas al DOM + CTX
 │   ├── 2_appState.js       # Estado global (Single Source of Truth)
 │   ├── 3_historyManager.js # Undo/Redo con doble pila
 │   ├── 4_uiManager.js      # Sincronización de datos → UI
 │   ├── 5_canvasView.js     # Dibujo del canvas principal y reglas
-│   ├── 6_interactionController.js  # Mouse, zoom, drag, slicing
+│   ├── 6_interactionController.js  # Mouse, drag, slicing, pixel eraser
 │   ├── 7_animationManager.js       # Loop de reproducción y FPS
 │   ├── 8_exportManager.js          # ZIP, GIF, HTML/CSS, JSON
 │   ├── 9_sessionManager.js         # Persistencia en localStorage
-│   ├── spriteDetection.js          # Auto-detección por color
+│   ├── imageProcessor.js           # Eliminar fondo + re-empaquetado de parrilla
+│   ├── inspectorManager.js         # Inspector de frames, timeline y offsets
+│   ├── interactionState.js         # Estado de interacción y handles
+│   ├── spriteDetection.js          # Auto-detección por color (Web Worker)
 │   ├── tutorial.js                 # Modal de tutorial interactivo
+│   ├── zoomManager.js              # Control de zoom y scroll hacia frames
 │   └── gif.worker.js               # Web Worker para codificación GIF
 ├── img-md/                 # Hojas de sprites de ejemplo + GIFs
 └── tutorial/               # SVGs para el tutorial paso a paso
@@ -395,7 +392,7 @@ Sprite-Sheet-Suite-v4.5-Dulce/
 El proyecto nació como una herramienta de corte simple y fue evolucionando conversación a conversación:
 
 1. **Base funcional** — Canvas editor con drag para crear frames, generación de parrilla, exportación básica.
-2. **Gestor de clips** — Añadido el sistema de múltiples animaciones por hoja, con `SortableJS` para reordenar.
+2. **Gestor de clips** — Añadido el sistema de múltiples animaciones por hoja y selección por sub-frame.
 3. **Slicing interno** — Implementado el sistema de divisiones H/V dentro de un frame para sprites con celdas de tamaño irregular.
 4. **Persistencia** — `SessionManager` con `localStorage`, auto-guardado diferenciado (con/sin imagen).
 5. **Historial** — Doble pila de undo/redo para operaciones globales vs locales de slicing.
